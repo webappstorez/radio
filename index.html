@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Radio">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ma Radio</title>
+<style>
+:root{--bg:#fbf6ef;--card:#fff;--tx:#2a1f16;--mut:#7a6a5a;--ac:#c8461e;--ac2:#e8893a;--bd:#e5d9c9;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#17110c;--card:#241a12;--tx:#f5ebe0;--mut:#a8977f;--bd:#3a2c20;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;justify-content:center;padding:16px}
+.card{background:var(--card);border-radius:28px;padding:28px 22px;width:100%;max-width:420px;box-shadow:0 10px 40px rgba(0,0,0,.15);align-self:flex-start}
+.logo{width:120px;height:120px;margin:0 auto 14px;border-radius:50%;background:linear-gradient(135deg,var(--ac),var(--ac2));display:flex;align-items:center;justify-content:center;color:#fff;font-size:44px}
+.live .logo{animation:p 1.6s ease-in-out infinite}
+@keyframes p{50%{transform:scale(1.07);box-shadow:0 0 0 14px rgba(200,70,30,.18)}}
+h1{margin:0;text-align:center;font-size:22px}
+#st{text-align:center;color:var(--mut);font-size:14px;margin:6px 0 16px;min-height:20px}
+.c{text-align:center}
+#btn{width:84px;height:84px;border-radius:50%;border:0;background:var(--ac);color:#fff;font-size:34px;cursor:pointer}
+.vol{display:flex;align-items:center;gap:10px;margin:20px 0}
+.vol input{flex:1;accent-color:var(--ac)}
+hr{border:0;border-top:1px solid var(--bd);margin:18px 0}
+label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px}
+select,input[type=text],input[type=url]{width:100%;padding:11px;border-radius:12px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font-size:15px}
+.row{display:flex;gap:8px;margin-top:12px}
+.row button{flex:1;padding:11px;border-radius:12px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font-size:14px;cursor:pointer}
+.row .pri{background:var(--ac);color:#fff;border-color:var(--ac)}
+.hint{font-size:12px;color:var(--mut);margin-top:10px;line-height:1.4}
+</style>
+</head>
+<body>
+<main class="card" id="app">
+  <div class="logo">📻</div>
+  <h1 id="title">Ma Radio</h1>
+  <div id="st" aria-live="polite">Appuyez pour écouter</div>
+  <div class="c"><button id="btn" aria-label="Lecture / pause">▶</button></div>
+  <div class="vol"><span>🔈</span><input id="vol" type="range" min="0" max="1" step="0.01" value="1" aria-label="Volume"><span>🔊</span></div>
+  <hr>
+  <label for="sel">Station</label>
+  <select id="sel"></select>
+  <label for="nm">Nom</label>
+  <input id="nm" type="text" placeholder="Diwan FM">
+  <label for="ul">Lien du flux ou lien Radio Garden</label>
+  <input id="ul" type="url" placeholder="https://…">
+  <div class="row">
+    <button class="pri" id="save">Enregistrer</button>
+    <button id="add">Nouvelle</button>
+    <button id="del">Supprimer</button>
+  </div>
+  <p class="hint">Collez un flux audio direct (mp3, aac) ou un lien radio.garden/listen/… : il sera converti automatiquement.</p>
+  <details style="margin-top:12px"><summary class="hint">Relais (si le son est bloqué, code 4)</summary>
+    <label for="rl">Adresse du relais Cloudflare</label>
+    <input id="rl" type="url" placeholder="https://radio-relay.xxx.workers.dev">
+    <div class="row"><button id="rls">Enregistrer le relais</button></div>
+  </details>
+  <audio id="au" preload="none"></audio>
+</main>
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)};
+  var PROXY=location.protocol==="http:",relay="https://weathered-hall-3c1c.aressaies.workers.dev";
+  try{var r0=localStorage.getItem("radioRelay");if(r0!==null)relay=r0}catch(e){}
+  $("rl").value=relay;
+  $("rls").onclick=function(){relay=$("rl").value.trim();try{localStorage.setItem("radioRelay",relay)}catch(e){}ui(false,relay?"Relais enregistré":"Relais supprimé")};
+  var au=$("au"),btn=$("btn"),st=$("st"),app=$("app"),sel=$("sel"),nm=$("nm"),ul=$("ul"),vol=$("vol");
+  var DEF=[
+    {n:"Diwan FM (flux direct)",u:"https://streaming.diwanfm.net/stream"},
+    {n:"Diwan FM (Radio Garden)",u:"https://radio.garden/listen/diwan-fm-91-2/XfB6vG8P"},
+    {n:"Mosaique FM",u:"https://radio.mosaiquefm.net/mosalive"},
+    {n:"Misk FM",u:"https://live.misk.art/stream"}
+  ];
+  var stations=DEF.slice(),cur=0,playing=false,tries=0,base="";
+  try{var s=JSON.parse(localStorage.getItem("radioStations2")||"null");if(s&&s.length)stations=s;cur=Math.min(+localStorage.getItem("radioCur")||0,stations.length-1);var v=localStorage.getItem("radioVol");if(v!==null){vol.value=v;au.volume=+v}}catch(e){}
+  DEF.forEach(function(d){if(!stations.some(function(x){return x.u===d.u}))stations.push(d)});
+  function persist(){try{localStorage.setItem("radioStations2",JSON.stringify(stations));localStorage.setItem("radioCur",cur)}catch(e){}}
+  function resolve(u){
+    u=(u||"").trim();
+    var m=u.match(/radio\.garden\/(?:[a-z]{2}\/)?listen\/[^\/?#]+\/([A-Za-z0-9_-]+)/i);
+    if(m)return "https://radio.garden/api/ara/content/listen/"+m[1]+"/channel.mp3";
+    return u;
+  }
+  function fill(){
+    sel.innerHTML="";
+    stations.forEach(function(x,i){var o=document.createElement("option");o.value=i;o.textContent=x.n||"Sans nom";sel.appendChild(o)});
+    sel.value=cur;nm.value=stations[cur].n;ul.value=stations[cur].u;$("title").textContent=stations[cur].n||"Ma Radio";
+  }
+  function ui(on,msg){playing=on;btn.textContent=on?"⏸":"▶";app.classList.toggle("live",on);st.textContent=msg}
+  function play(){var f0=$("fr");if(f0)f0.remove();
+    var u=resolve(stations[cur].u);
+    if(!u){ui(false,"Aucun lien renseigné");return}
+    tries=0;base=PROXY?"/stream?u="+encodeURIComponent(u):relay?relay.replace(/\/+$/,"")+"/?u="+encodeURIComponent(u):u;au.src=base;ui(false,"Connexion…");
+    var p=au.play();
+    if(p&&p.catch)p.catch(function(){ui(false,"Lecture impossible. Vérifiez le lien.")});
+  }
+  function stop(){var f=$("fr");if(f)f.remove();au.pause();au.removeAttribute("src");au.load();ui(false,"En pause")}
+  btn.onclick=function(){playing?stop():play()};
+  au.onplaying=function(){ui(true,"En direct")};
+  au.onwaiting=function(){if(playing)st.textContent="Mise en mémoire…"};
+  au.onerror=function(){if(!au.getAttribute("src"))return;if(tries<1){tries++;au.src=base+(base.indexOf("?")<0?"?":"&")+"t="+Date.now();ui(false,"Nouvelle tentative…");au.play().catch(function(){});return}
+    var c=au.error?au.error.code:"?";au.pause();au.removeAttribute("src");
+    ui(false,(PROXY||relay)?"Flux indisponible via le relais (code "+c+"). Vérifiez le lien.":"Lecture bloquée par le navigateur (code "+c+"). Ouvrez « Relais » en bas de la page.");
+    if(!PROXY&&relay){fetch(base.split("&t=")[0]+"&diag=1").then(function(r){return r.json()}).then(function(d){st.textContent="Relais : "+(d.error?"erreur "+d.error:"la radio répond HTTP "+d.status+" ("+(d.type||"type inconnu")+")")+" · code lecture "+c}).catch(function(){st.textContent="Relais injoignable : vérifiez son adresse (code "+c+")"})}
+    };
+  vol.oninput=function(){au.volume=vol.value;try{localStorage.setItem("radioVol",vol.value)}catch(e){}};
+  sel.onchange=function(){var was=playing;cur=+sel.value;persist();fill();if(was)play();else ui(false,"Appuyez pour écouter")};
+  $("save").onclick=function(){
+    stations[cur]={n:nm.value.trim()||"Sans nom",u:ul.value.trim()};
+    persist();fill();if(playing)play();else ui(false,"Station enregistrée");
+  };
+  $("add").onclick=function(){stations.push({n:"Nouvelle station",u:""});cur=stations.length-1;persist();fill();nm.focus();nm.select()};
+  $("del").onclick=function(){
+    if(stations.length<2){ui(playing,"Gardez au moins une station");return}
+    stations.splice(cur,1);cur=0;persist();fill();if(playing)stop();
+  };
+  if("mediaSession" in navigator){
+    navigator.mediaSession.setActionHandler("play",play);
+    navigator.mediaSession.setActionHandler("pause",stop);
+  }
+  fill();
+})();
+</script>
+</body>
+</html>
