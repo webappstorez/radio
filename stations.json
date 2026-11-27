@@ -1,0 +1,29 @@
+{
+ "stations": [
+  {
+   "n": "Diwan FM (flux direct)",
+   "u": "https://streaming.diwanfm.net/stream"
+  },
+  {
+   "n": "Diwan FM (Radio Garden)",
+   "u": "https://radio.garden/listen/diwan-fm-91-2/XfB6vG8P"
+  },
+  {
+   "n": "Mosaique FM",
+   "u": "https://radio.mosaiquefm.net/mosalive"
+  },
+  {
+   "n": "Misk FM",
+   "u": "https://live.misk.art/stream"
+  },
+  {
+   "n": "Radio Nova",
+   "u": "https://novazz.ice.infomaniak.ch/novazz-128.mp3"
+  },
+  {
+   "n": "Z100 New York",
+   "u": "https://stream.revma.ihrhls.com/zc1469"
+  }
+ ],
+ "updated": "2026-11-27T08:02:48.163Z"
+}
