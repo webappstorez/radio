@@ -77,6 +77,13 @@ select,input[type=text],input[type=url]{width:100%;padding:11px;border-radius:12
     <input id="rl" type="url" placeholder="https://radio-relay.xxx.workers.dev">
     <div class="row"><button id="rls">Enregistrer le relais</button></div>
   </details>
+  <details style="margin-top:8px"><summary class="hint">Publier la liste sur GitHub</summary>
+    <p class="hint">Dépôt : webappstorez/radio</p>
+    <label for="gt">Jeton GitHub (droit « Contents : Read and write »)</label>
+    <input id="gt" type="password" autocomplete="off">
+    <div class="row"><button class="pri" id="pub">Publier ma liste</button></div>
+    <p class="hint">Le jeton reste uniquement sur cet appareil. La liste est enregistrée dans le fichier stations.json du dépôt, puis chargée par tous vos appareils.</p>
+  </details>
   <audio id="au" preload="none"></audio>
 </main>
 <script>
@@ -91,7 +98,9 @@ select,input[type=text],input[type=url]{width:100%;padding:11px;border-radius:12
     {n:"Diwan FM (flux direct)",u:"https://streaming.diwanfm.net/stream"},
     {n:"Diwan FM (Radio Garden)",u:"https://radio.garden/listen/diwan-fm-91-2/XfB6vG8P"},
     {n:"Mosaique FM",u:"https://radio.mosaiquefm.net/mosalive"},
-    {n:"Misk FM",u:"https://live.misk.art/stream"}
+    {n:"Misk FM",u:"https://live.misk.art/stream"},
+    {n:"Radio Nova",u:"https://novazz.ice.infomaniak.ch/novazz-128.mp3"},
+    {n:"Z100 New York",u:"https://stream.revma.ihrhls.com/zc1469"}
   ];
   var stations=DEF.slice(),cur=0,playing=false,tries=0,base="";
   try{var s=JSON.parse(localStorage.getItem("radioStations2")||"null");if(s&&s.length)stations=s;cur=Math.min(+localStorage.getItem("radioCur")||0,stations.length-1);var v=localStorage.getItem("radioVol");if(v!==null){vol.value=v;au.volume=+v}}catch(e){}
@@ -131,13 +140,13 @@ select,input[type=text],input[type=url]{width:100%;padding:11px;border-radius:12
   vol.oninput=function(){au.volume=vol.value;try{localStorage.setItem("radioVol",vol.value)}catch(e){}};
   sel.onchange=function(){var was=playing;cur=+sel.value;persist();fill();if(was)play();else ui(false,"Appuyez pour écouter")};
   $("save").onclick=function(){
-    stations[cur]={n:nm.value.trim()||"Sans nom",u:ul.value.trim()};
+    setDirty(1);stations[cur]={n:nm.value.trim()||"Sans nom",u:ul.value.trim()};
     persist();fill();if(playing)play();else ui(false,"Station enregistrée");
   };
-  $("add").onclick=function(){stations.push({n:"Nouvelle station",u:""});cur=stations.length-1;persist();fill();nm.focus();nm.select()};
+  $("add").onclick=function(){setDirty(1);stations.push({n:"Nouvelle station",u:""});cur=stations.length-1;persist();fill();nm.focus();nm.select()};
   $("del").onclick=function(){
     if(stations.length<2){ui(playing,"Gardez au moins une station");return}
-    stations.splice(cur,1);cur=0;persist();fill();if(playing)stop();
+    setDirty(1);stations.splice(cur,1);cur=0;persist();fill();if(playing)stop();
   };
   if("mediaSession" in navigator){
     navigator.mediaSession.setActionHandler("play",play);
@@ -145,6 +154,40 @@ select,input[type=text],input[type=url]{width:100%;padding:11px;border-radius:12
     navigator.mediaSession.setActionHandler("previoustrack",function(){go(-1)});
     navigator.mediaSession.setActionHandler("nexttrack",function(){go(1)});
   }
+  function setDirty(v){try{localStorage.setItem("radioDirty",v?"1":"0")}catch(e){}}
+  function isDirty(){try{return localStorage.getItem("radioDirty")==="1"}catch(e){return false}}
+  try{if(localStorage.getItem("radioDirty")===null)setDirty(localStorage.getItem("radioStations2")!==null)}catch(e){}
+  fetch("stations.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(d){
+    if(!d||!d.stations||!d.stations.length||isDirty()||playing)return;
+    var list=d.stations.filter(function(x){return x&&x.u});if(!list.length)return;
+    var cu=stations[cur]&&stations[cur].u;stations=list;
+    var i=stations.findIndex(function(x){return x.u===cu});cur=i>=0?i:0;persist();fill();
+  }).catch(function(){});
+  var GH_OWNER="webappstorez",GH_REPO="radio";
+  var gh={};try{gh=JSON.parse(localStorage.getItem("radioGh")||"{}")}catch(e){}
+  $("gt").value=gh.t||"";
+  $("pub").onclick=async function(){
+    var o=GH_OWNER,r=GH_REPO,t=$("gt").value.trim();
+    if(!t){ui(playing,"Collez d’abord votre jeton GitHub");return}
+    try{localStorage.setItem("radioGh",JSON.stringify({t:t}))}catch(e){}
+    var api="https://api.github.com/repos/"+encodeURIComponent(o)+"/"+encodeURIComponent(r)+"/contents/stations.json";
+    var hd={"Authorization":"Bearer "+t,"Accept":"application/vnd.github+json"};
+    var b64=btoa(unescape(encodeURIComponent(JSON.stringify({stations:stations,updated:new Date().toISOString()},null,1))));
+    ui(playing,"Publication en cours…");
+    try{
+      for(var k=0;k<2;k++){
+        var sha=undefined;
+        var g1=await fetch(api+"?t="+Date.now(),{headers:hd,cache:"no-store"});
+        if(g1.status===200){sha=(await g1.json()).sha}else if(g1.status!==404){throw g1.status}
+        var p=await fetch(api,{method:"PUT",headers:hd,body:JSON.stringify({message:"Mise à jour de la liste des radios",content:b64,sha:sha})});
+        if(p.ok){setDirty(0);ui(playing,"Liste publiée ✓ Visible sur vos autres appareils dans environ 1 minute.");return}
+        if(p.status!==409&&p.status!==422)throw p.status;
+      }
+      throw 409;
+    }catch(e){
+      ui(playing,e===401?"Jeton refusé ou expiré":(e===403||e===404)?"Droits insuffisants ou dépôt introuvable : vérifiez le jeton":"Échec de la publication ("+(e&&e.message?e.message:e)+")");
+    }
+  };
   fill();
 })();
 </script>
