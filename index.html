@@ -33,11 +33,15 @@ h1{margin:0;text-align:center;font-size:22px}
 .vol input{flex:1;accent-color:var(--ac)}
 hr{border:0;border-top:1px solid var(--bd);margin:18px 0}
 label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px}
-select,input[type=text],input[type=url]{width:100%;padding:11px;border-radius:12px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font-size:15px}
+select,input[type=text],input[type=url],input[type=password]{width:100%;padding:11px;border-radius:12px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font-size:15px}
 .row{display:flex;gap:8px;margin-top:12px}
 .row button{flex:1;padding:11px;border-radius:12px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font-size:14px;cursor:pointer}
 .row .pri{background:linear-gradient(135deg,#29b6f6,#0277bd);color:#fff;border-color:transparent}
 .hint{font-size:12px;color:var(--mut);margin-top:10px;line-height:1.4}
+.pm{display:none;margin-top:10px;padding:10px 12px;border-radius:12px;font-size:13px;line-height:1.45;word-break:break-word;color:var(--tx);border:1px solid var(--bd)}
+.pm.ok{display:block;background:rgba(34,197,94,.16);border-color:#22c55e}
+.pm.err{display:block;background:rgba(239,68,68,.16);border-color:#ef4444}
+.pm.wait{display:block;background:rgba(2,136,209,.12)}
 .waves{position:fixed;left:0;right:0;bottom:0;height:110px;overflow:hidden;pointer-events:none;z-index:0}
 .waves svg{position:absolute;bottom:0;left:0;width:200%;height:90px}
 .waves path.a{fill:var(--w1)}
@@ -81,8 +85,10 @@ select,input[type=text],input[type=url]{width:100%;padding:11px;border-radius:12
     <p class="hint">Dépôt : webappstorez/radio</p>
     <label for="gt">Jeton GitHub (droit « Contents : Read and write »)</label>
     <input id="gt" type="password" autocomplete="off">
+    <div class="row"><button id="tks">Enregistrer le jeton</button><button id="tkd">Effacer le jeton</button></div>
     <div class="row"><button class="pri" id="pub">Publier ma liste</button></div>
-    <p class="hint">Le jeton reste uniquement sur cet appareil. La liste est enregistrée dans le fichier stations.json du dépôt, puis chargée par tous vos appareils.</p>
+    <div id="pubmsg" class="pm" role="status" aria-live="polite"></div>
+    <p class="hint" id="tkh">Le jeton reste uniquement sur cet appareil. La liste est enregistrée dans le fichier stations.json du dépôt, puis chargée par tous vos appareils.</p>
   </details>
   <audio id="au" preload="none"></audio>
 </main>
@@ -164,29 +170,51 @@ select,input[type=text],input[type=url]{width:100%;padding:11px;border-radius:12
     var i=stations.findIndex(function(x){return x.u===cu});cur=i>=0?i:0;persist();fill();
   }).catch(function(){});
   var GH_OWNER="webappstorez",GH_REPO="radio";
-  var gh={};try{gh=JSON.parse(localStorage.getItem("radioGh")||"{}")}catch(e){}
-  $("gt").value=gh.t||"";
+  var pm=$("pubmsg");
+  function msg(cls,txt){pm.className="pm "+cls;pm.textContent=txt;try{pm.scrollIntoView({block:"nearest"})}catch(e){}}
+  function getTok(){try{return (JSON.parse(localStorage.getItem("radioGh")||"{}").t)||""}catch(e){return ""}}
+  function saveTok(t){try{localStorage.setItem("radioGh",JSON.stringify({t:t}));return true}catch(e){return false}}
+  function tokHint(){$("tkh").textContent=getTok()?"Jeton enregistré sur cet appareil : vous n’avez pas à le ressaisir.":"Aucun jeton enregistré sur cet appareil."}
+  $("gt").value=getTok();tokHint();
+  $("tks").onclick=function(){
+    var t=$("gt").value.trim();
+    if(!t){msg("err","Error: collez d’abord votre jeton GitHub dans le champ.");return}
+    if(saveTok(t)){tokHint();msg("ok","Jeton enregistré sur cet appareil ✓")}else{msg("err","Error: impossible d’enregistrer le jeton (stockage du navigateur désactivé ou navigation privée).")}
+  };
+  $("tkd").onclick=function(){try{localStorage.removeItem("radioGh")}catch(e){}$("gt").value="";tokHint();msg("ok","Jeton effacé de cet appareil.")};
+  async function ghFail(resp){
+    var d="";try{var j=await resp.json();d=j&&j.message?j.message:""}catch(e){}
+    var st=resp.status,base;
+    if(st===401)base="jeton invalide, expiré ou révoqué. Générez-en un nouveau.";
+    else if(st===403)base="accès refusé : le jeton n’a pas le droit d’écrire (« Contents : Read and write » sur le dépôt radio) ou la limite d’appels GitHub est atteinte.";
+    else if(st===404)base="dépôt "+GH_OWNER+"/"+GH_REPO+" introuvable, ou jeton sans accès à ce dépôt.";
+    else if(st===409||st===422)base="conflit de version du fichier stations.json. Réessayez.";
+    else base="réponse inattendue de GitHub.";
+    return "Error "+st+" : "+base+(d?" (GitHub : "+d+")":"");
+  }
   $("pub").onclick=async function(){
-    var o=GH_OWNER,r=GH_REPO,t=$("gt").value.trim();
-    if(!t){ui(playing,"Collez d’abord votre jeton GitHub");return}
-    try{localStorage.setItem("radioGh",JSON.stringify({t:t}))}catch(e){}
-    var api="https://api.github.com/repos/"+encodeURIComponent(o)+"/"+encodeURIComponent(r)+"/contents/stations.json";
+    var t=$("gt").value.trim();
+    if(!t){msg("err","Error : aucun jeton. Collez votre jeton GitHub, puis touchez « Enregistrer le jeton ».");return}
+    if(t!==getTok())saveTok(t);tokHint();
+    var api="https://api.github.com/repos/"+GH_OWNER+"/"+GH_REPO+"/contents/stations.json";
     var hd={"Authorization":"Bearer "+t,"Accept":"application/vnd.github+json"};
     var b64=btoa(unescape(encodeURIComponent(JSON.stringify({stations:stations,updated:new Date().toISOString()},null,1))));
-    ui(playing,"Publication en cours…");
+    msg("wait","Publication en cours…");$("pub").disabled=true;
     try{
+      var last=null;
       for(var k=0;k<2;k++){
         var sha=undefined;
         var g1=await fetch(api+"?t="+Date.now(),{headers:hd,cache:"no-store"});
-        if(g1.status===200){sha=(await g1.json()).sha}else if(g1.status!==404){throw g1.status}
+        if(g1.status===200){sha=(await g1.json()).sha}else if(g1.status!==404){throw await ghFail(g1)}
         var p=await fetch(api,{method:"PUT",headers:hd,body:JSON.stringify({message:"Mise à jour de la liste des radios",content:b64,sha:sha})});
-        if(p.ok){setDirty(0);ui(playing,"Liste publiée ✓ Visible sur vos autres appareils dans environ 1 minute.");return}
-        if(p.status!==409&&p.status!==422)throw p.status;
+        if(p.ok){setDirty(0);msg("ok","Successfully published ✓ "+stations.length+" stations enregistrées dans "+GH_OWNER+"/"+GH_REPO+"/stations.json. Visible sur vos autres appareils dans environ 1 minute.");return}
+        last=await ghFail(p);
+        if(p.status!==409&&p.status!==422)throw last;
       }
-      throw 409;
+      throw last;
     }catch(e){
-      ui(playing,e===401?"Jeton refusé ou expiré":(e===403||e===404)?"Droits insuffisants ou dépôt introuvable : vérifiez le jeton":"Échec de la publication ("+(e&&e.message?e.message:e)+")");
-    }
+      msg("err",typeof e==="string"?e:"Error : impossible de joindre GitHub ("+(e&&e.message?e.message:"réseau indisponible")+"). Vérifiez votre connexion.");
+    }finally{$("pub").disabled=false}
   };
   fill();
 })();
