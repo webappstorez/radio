@@ -87,6 +87,7 @@ select,input[type=text],input[type=url],input[type=password]{width:100%;padding:
     <input id="gt" type="password" autocomplete="off">
     <div class="row"><button id="tks">Enregistrer le jeton</button><button id="tkd">Effacer le jeton</button></div>
     <div class="row"><button class="pri" id="pub">Publier ma liste</button></div>
+    <div class="row"><button id="pull">Récupérer la liste GitHub</button></div>
     <div id="pubmsg" class="pm" role="status" aria-live="polite"></div>
     <p class="hint" id="tkh">Le jeton reste uniquement sur cet appareil. La liste est enregistrée dans le fichier stations.json du dépôt, puis chargée par tous vos appareils.</p>
   </details>
@@ -160,9 +161,9 @@ select,input[type=text],input[type=url],input[type=password]{width:100%;padding:
     navigator.mediaSession.setActionHandler("previoustrack",function(){go(-1)});
     navigator.mediaSession.setActionHandler("nexttrack",function(){go(1)});
   }
-  function setDirty(v){try{localStorage.setItem("radioDirty",v?"1":"0")}catch(e){}}
-  function isDirty(){try{return localStorage.getItem("radioDirty")==="1"}catch(e){return false}}
-  try{if(localStorage.getItem("radioDirty")===null)setDirty(localStorage.getItem("radioStations2")!==null)}catch(e){}
+  function setDirty(v){try{localStorage.setItem("radioDirty2",v?"1":"0")}catch(e){}}
+  function isDirty(){try{return localStorage.getItem("radioDirty2")==="1"}catch(e){return false}}
+  try{if(localStorage.getItem("radioDirty2")===null){var sv=JSON.parse(localStorage.getItem("radioStations2")||"null");var kn=DEF.map(function(d){return d.u});setDirty(!!(sv&&sv.some(function(x){return kn.indexOf(x.u)<0})))}}catch(e){}
   fetch("stations.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.ok?r.json():null}).then(function(d){
     if(!d||!d.stations||!d.stations.length||isDirty()||playing)return;
     var list=d.stations.filter(function(x){return x&&x.u});if(!list.length)return;
@@ -215,6 +216,18 @@ select,input[type=text],input[type=url],input[type=password]{width:100%;padding:
     }catch(e){
       msg("err",typeof e==="string"?e:"Error : impossible de joindre GitHub ("+(e&&e.message?e.message:"réseau indisponible")+"). Vérifiez votre connexion.");
     }finally{$("pub").disabled=false}
+  };
+  $("pull").onclick=async function(){
+    msg("wait","Récupération de la liste…");
+    try{
+      var r=await fetch("stations.json?t="+Date.now(),{cache:"no-store"});
+      if(!r.ok)throw "Error "+r.status+" : stations.json est introuvable sur la page publiée. Publiez d’abord la liste depuis l’iPhone, puis attendez environ 1 minute.";
+      var d=await r.json();
+      var list=(d&&d.stations||[]).filter(function(x){return x&&x.u});
+      if(!list.length)throw "Error : le fichier stations.json ne contient aucune station.";
+      stations=list;cur=0;persist();setDirty(0);fill();
+      msg("ok","Liste récupérée ✓ "+list.length+" stations chargées depuis GitHub.");
+    }catch(e){msg("err",typeof e==="string"?e:"Error : lecture impossible ("+(e&&e.message?e.message:e)+")")}
   };
   fill();
 })();
